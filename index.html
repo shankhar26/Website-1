@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Name Lookup - Wikipedia Summary</title>
+<style>
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; background:#f4f6f9; color:#222; }
+  header { background:#1f3864; color:#fff; padding:18px 24px; }
+  header h1 { margin:0; font-size:22px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.85; }
+  main { max-width:760px; margin:0 auto; padding:20px 16px 40px; }
+  form { display:flex; gap:8px; margin-bottom:18px; }
+  input[type=text] { flex:1; padding:12px; font-size:16px; border:1px solid #9aa5b8; border-radius:6px; }
+  button { padding:12px 20px; font-size:16px; background:#2f5597; color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  button:hover { background:#1f3864; }
+  .card { background:#fff; border-radius:8px; padding:18px; box-shadow:0 1px 4px rgba(0,0,0,.15); }
+  .card h2 { margin:0 0 4px; color:#1f3864; }
+  .desc { color:#555; font-style:italic; margin:0 0 12px; }
+  .layout { display:flex; gap:16px; align-items:flex-start; }
+  .layout img { width:150px; max-width:35%; border-radius:6px; }
+  .extract { line-height:1.55; margin:0 0 12px; }
+  a { color:#2f5597; }
+  .others { margin-top:16px; font-size:14px; }
+  .others button { background:none; color:#2f5597; padding:2px 0; font-size:14px; text-decoration:underline; }
+  .msg { padding:14px; border-radius:6px; background:#fff3cd; color:#7a5b00; }
+  .err { background:#fde8e8; color:#a12727; }
+  footer { font-size:12px; color:#666; margin-top:18px; line-height:1.5; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Name Lookup</h1>
+  <p>Type a name or topic and get a short summary from Wikipedia</p>
+</header>
+<main>
+  <form id="f">
+    <input type="text" id="q" placeholder="For example: Sachin Tendulkar" autocomplete="off" aria-label="Name or topic" required>
+    <button type="submit">Search</button>
+  </form>
+  <div id="out"></div>
+  <footer>
+    Text comes from <a href="https://www.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> and is available under the
+    <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> licence.
+    Information may be incomplete or out of date. Always check the full article.
+  </footer>
+</main>
+
+<script>
+var out = document.getElementById("out");
+var API = "https://en.wikipedia.org/w/api.php";
+var REST = "https://en.wikipedia.org/api/rest_v1/page/summary/";
+
+function clear(){ while (out.firstChild) out.removeChild(out.firstChild); }
+function note(text, isErr){
+  clear();
+  var d = document.createElement("div");
+  d.className = "msg" + (isErr ? " err" : "");
+  d.textContent = text;
+  out.appendChild(d);
+}
+function el(tag, cls, text){
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text) e.textContent = text;
+  return e;
+}
+
+async function lookup(term){
+  note("Searching...");
+  try {
+    var s = await fetch(API + "?action=query&list=search&format=json&origin=*&srlimit=5&srsearch=" + encodeURIComponent(term));
+    if (!s.ok) throw new Error("search failed");
+    var sj = await s.json();
+    var hits = (sj.query && sj.query.search) || [];
+    if (!hits.length) { note('No Wikipedia page found for "' + term + '". Try a different spelling.'); return; }
+    await show(hits[0].title, hits.slice(1));
+  } catch (e) {
+    note("Could not reach Wikipedia. Check your internet connection and try again.", true);
+  }
+}
+
+async function show(title, others){
+  try {
+    var r = await fetch(REST + encodeURIComponent(title.replace(/ /g, "_")));
+    if (!r.ok) throw new Error("summary failed");
+    var j = await r.json();
+    clear();
+    var card = el("div", "card");
+    card.appendChild(el("h2", "", j.title || title));
+    if (j.description) card.appendChild(el("p", "desc", j.description));
+    var row = el("div", "layout");
+    if (j.thumbnail && j.thumbnail.source) {
+      var img = document.createElement("img");
+      img.src = j.thumbnail.source; img.alt = "Picture for " + (j.title || title);
+      row.appendChild(img);
+    }
+    var txt = el("div");
+    if (j.type === "disambiguation") txt.appendChild(el("p", "msg", "This name has several meanings. Pick one from the list below or search again with more detail."));
+    txt.appendChild(el("p", "extract", j.extract || "No summary available."));
+    var link = el("a", "", "Read the full article on Wikipedia");
+    link.href = (j.content_urls && j.content_urls.desktop && j.content_urls.desktop.page) || ("https://en.wikipedia.org/wiki/" + encodeURIComponent(title));
+    link.target = "_blank"; link.rel = "noopener";
+    txt.appendChild(link);
+    row.appendChild(txt);
+    card.appendChild(row);
+    if (others && others.length) {
+      var o = el("div", "others");
+      o.appendChild(el("div", "", "Other matches:"));
+      others.forEach(function(h){
+        var b = el("button", "", h.title); b.type = "button";
+        b.addEventListener("click", function(){ show(h.title, []); });
+        o.appendChild(b); o.appendChild(document.createTextNode("  "));
+      });
+      card.appendChild(o);
+    }
+    out.appendChild(card);
+  } catch (e) {
+    note("Could not load details for that page. Please try again.", true);
+  }
+}
+
+document.getElementById("f").addEventListener("submit", function(ev){
+  ev.preventDefault();
+  var t = document.getElementById("q").value.trim();
+  if (t) lookup(t);
+});
+</script>
+</body>
+</html>
